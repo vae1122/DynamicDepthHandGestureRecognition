@@ -1,0 +1,47 @@
+# 忽略 Python 编译生成的字节码目录（核心需求）
+__pycache__/
+
+# 忽略 PyCharm IDE 配置目录（核心需求）
+.idea/
+
+# 忽略 VS Code 编辑器配置目录（核心需求）
+.vscode/
+
+# 补充：忽略单个 .pyc 编译文件（兼容旧版 Python）
+*.pyc
+*.pyo
+*.pyd
+
+# 精准忽略这两个PTH文件（核心修复）
+model/nv_resnetl_10_Depth_8.pth
+model/nv_resnext_101_Depth_32.pth
+
+# 兜底：批量忽略model目录下所有PTH
+model/*.pth
+
+# 补充：忽略 Python 虚拟环境目录（必加，避免提交依赖）
+venv/
+env/
+ENV/
+.venv/
+
+# 补充：忽略 pip/setuptools 缓存
+pip-wheel-metadata/
+*.egg-info/
+dist/
+build/
+
+# 补充：忽略日志文件
+*.log
+logs/
+
+# 补充：忽略临时文件
+*.tmp
+*.temp
+.DS_Store  # Mac 系统隐藏文件
+Thumbs.db  # Windows 系统缩略图文件
+
+# 补充：忽略测试/调试缓存
+.pytest_cache/
+.coverage
+htmlcov/
