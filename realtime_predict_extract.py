@@ -28,7 +28,7 @@ from spatial_transforms import Compose, Scale, CenterCrop, ToTensor, Normalize
 
 
 # ==================== 深度范围配置 ====================
-MIN_DEPTH = 10   # 最小有效深度 (mm)
+MIN_DEPTH = 100   # 最小有效深度 (mm)
 MAX_DEPTH = 800  # 最大有效深度 (mm)
 HAND_DEPTH_RANGE = 200  # 手部深度范围（毫米）
 
@@ -228,7 +228,20 @@ def main():
 
     try:
         profile_list = pipeline.get_stream_profile_list(OBSensorType.DEPTH_SENSOR)
-        depth_profile = profile_list.get_default_video_stream_profile()
+        
+        # 尝试设置 WFOV binned 512x512 30fps
+        depth_profile = None
+        try:
+            depth_profile = profile_list.get_video_stream_profile(480, 480, OBFormat.Y16, 30)
+            print(f'  尝试设置: 480x480 @ 30fps (WFOV binned)')
+        except Exception as e:
+            print(f'  [警告] 无法设置 512x512 @ 30fps: {e}')
+        
+        # 如果失败，使用默认配置
+        if depth_profile is None:
+            depth_profile = profile_list.get_default_video_stream_profile()
+            print(f'  使用默认配置')
+        
         print(f'  深度流配置: {depth_profile}')
         orb_config.enable_stream(depth_profile)
         pipeline.start(orb_config)
