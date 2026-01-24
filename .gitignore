@@ -7,6 +7,9 @@ __pycache__/
 # 忽略 VS Code 编辑器配置目录（核心需求）
 .vscode/
 
+save_videos/
+data/
+
 # 补充：忽略单个 .pyc 编译文件（兼容旧版 Python）
 *.pyc
 *.pyo
