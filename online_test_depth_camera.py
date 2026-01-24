@@ -561,7 +561,7 @@ def main():
 # ==================== Depth Range Configuration ====================
 # Adjustable depth range (mm)
 MIN_DEPTH = 100   # Minimum valid depth (mm)
-MAX_DEPTH = 600  # Maximum valid depth (mm)
+MAX_DEPTH = 500  # Maximum valid depth (mm)
 
 
 if __name__ == '__main__':
