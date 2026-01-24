@@ -42,6 +42,7 @@ def load_class_names(class_file_path):
 def predict_video(video_path, model, spatial_transform, opt, gesture_names):
     """
     对视频文件进行手势预测
+    使用滑动窗口 + 投票机制，支持识别多个手势
     
     Args:
         video_path: 视频文件路径
@@ -92,15 +93,17 @@ def predict_video(video_path, model, spatial_transform, opt, gesture_names):
     while len(frames) < sample_duration:
         frames.append(frames[-1])
     
-    results = []
     num_frames = len(frames)
     
     # 滑动窗口预测
-    stride = 8
-    num_windows = (num_frames - sample_duration) // stride + 1
+    stride = 1  # 每帧都预测
+    num_windows = num_frames - sample_duration + 1
     
     print(f"\n[信息] 窗口数: {num_windows}, 窗口大小: {sample_duration}, 步长: {stride}")
     print("=" * 70)
+    
+    # 存储每帧的预测结果
+    frame_predictions = []
     
     for i in range(num_windows):
         start_idx = i * stride
@@ -126,25 +129,82 @@ def predict_video(video_path, model, spatial_transform, opt, gesture_names):
             probs = outputs.cpu().numpy()[0]
         
         # 获取预测结果
-        top3_idx = probs.argsort()[-3:][::-1]
-        top1_idx = top3_idx[0]
+        top1_idx = probs.argmax()
         top1_prob = probs[top1_idx]
         
-        gesture_name = gesture_names.get(top1_idx, f"手势_{top1_idx+1}")
-        
-        results.append({
-            'window': i,
-            'start_frame': start_idx,
-            'end_frame': end_idx,
+        frame_predictions.append({
+            'frame': end_idx - 1,  # 使用窗口的最后一帧作为预测帧
             'prediction': top1_idx,
-            'gesture_name': gesture_name,
-            'probability': top1_prob,
-            'top3': [(gesture_names.get(idx, f"手势_{idx+1}"), probs[idx]) for idx in top3_idx]
+            'probability': top1_prob
         })
         
-        print(f"[窗口 {i:3d}] 帧 {start_idx:4d}-{end_idx:4d} | {gesture_name} | 概率: {top1_prob:.3f}")
+        if (i + 1) % 50 == 0:
+            print(f"  处理进度: {i+1}/{num_windows} ({100*(i+1)/num_windows:.1f}%)")
     
-    return results
+    print(f"  处理完成: {num_windows}/{num_windows} (100.0%)")
+    
+    # ==================== 投票机制识别多个手势 ====================
+    print("\n" + "=" * 70)
+    print("使用投票窗口识别手势")
+    print("=" * 70)
+    
+    vote_window = 8  # 投票窗口大小
+    min_vote_ratio = 0.75  # 最小投票比例（6/8）
+    prob_threshold = 0.6  # 概率阈值
+    output_cooldown = 30  # 冷却时间（帧数）
+    
+    recent_predictions = []
+    detected_gestures = []
+    last_output_gesture = None
+    last_output_frame = 0
+    
+    for i, pred in enumerate(frame_predictions):
+        frame_num = pred['frame']
+        pred_idx = pred['prediction']
+        pred_prob = pred['probability']
+        
+        # 只有概率超过阈值才添加到投票窗口
+        if pred_prob >= prob_threshold:
+            recent_predictions.append(pred_idx)
+            if len(recent_predictions) > vote_window:
+                recent_predictions.pop(0)
+        
+        # 投票结果
+        if len(recent_predictions) >= vote_window // 2:
+            counter = Counter(recent_predictions)
+            vote_result = counter.most_common(1)[0]
+            vote_gesture_idx = vote_result[0]
+            vote_count = vote_result[1]
+            vote_ratio = vote_count / len(recent_predictions)
+            
+            # 检查是否满足输出条件
+            can_output = (
+                vote_ratio >= min_vote_ratio and
+                (frame_num - last_output_frame) >= output_cooldown and
+                vote_gesture_idx != last_output_gesture
+            )
+            
+            # 如果满足条件，记录识别结果
+            if can_output:
+                gesture_name = gesture_names.get(vote_gesture_idx, f"手势_{vote_gesture_idx+1}")
+                detected_gestures.append({
+                    'frame': frame_num,
+                    'gesture_id': vote_gesture_idx,
+                    'gesture_name': gesture_name,
+                    'confidence': vote_ratio,
+                    'vote_count': f"{vote_count}/{len(recent_predictions)}"
+                })
+                
+                print(f"[识别] 帧 {frame_num:4d} | {gesture_name} | 置信度: {vote_ratio:.1%} ({vote_count}/{len(recent_predictions)})")
+                
+                # 更新状态
+                last_output_gesture = vote_gesture_idx
+                last_output_frame = frame_num
+                
+                # 清空投票窗口
+                recent_predictions.clear()
+    
+    return detected_gestures
 
 
 def main():
@@ -152,13 +212,13 @@ def main():
     
     parser = argparse.ArgumentParser(description='视频手势预测')
     parser.add_argument('--video', type=str, 
-                        default=r'D:\Desktop\hand_gesture_recoganition\my_recognition\save_videos\extract.avi',
+                        default=r'data\extract.avi',
                         help='输入视频路径')
     parser.add_argument('--model_path', type=str,
-                        default=r'D:\Desktop\hand_gesture_recoganition\my_recognition\model\nv_resnext_101_Depth_32.pth',
+                        default=r'model\nv_resnext_101_Depth_32.pth',
                         help='模型权重路径')
     parser.add_argument('--class_file', type=str,
-                        default=r'D:\Desktop\hand_gesture_recoganition\my_recognition\classIndAllChinese.txt',
+                        default=r'classIndAllChinese.txt',
                         help='类别名称文件')
     args = parser.parse_args()
     
@@ -251,38 +311,22 @@ def main():
     
     # ==================== 统计结果 ====================
     print("\n" + "=" * 70)
-    print("预测结果统计")
+    print("预测结果汇总")
     print("=" * 70)
     
     if results:
-        predictions = [r['prediction'] for r in results]
-        counter = Counter(predictions)
+        print(f"\n检测到 {len(results)} 个手势:")
+        for i, r in enumerate(results, 1):
+            print(f"  {i}. 帧 {r['frame']:4d} | {r['gesture_name']} | 置信度: {r['confidence']:.1%} ({r['vote_count']})")
         
-        print("\n各手势出现次数:")
-        for class_id, count in counter.most_common():
-            gesture_name = gesture_names.get(class_id, f"手势_{class_id+1}")
-            print(f"  {gesture_name}: {count} 次 ({100*count/len(predictions):.1f}%)")
-        
-        # 投票结果
-        most_common_id = counter.most_common(1)[0][0]
-        most_common_name = gesture_names.get(most_common_id, f"手势_{most_common_id+1}")
-        
-        # 平均概率
-        avg_probs = {}
-        for r in results:
-            pred = r['prediction']
-            if pred not in avg_probs:
-                avg_probs[pred] = []
-            avg_probs[pred].append(r['probability'])
-        
-        for pred in avg_probs:
-            avg_probs[pred] = np.mean(avg_probs[pred])
-        
-        best_avg_id = max(avg_probs, key=avg_probs.get)
-        best_avg_name = gesture_names.get(best_avg_id, f"手势_{best_avg_id+1}")
-        
-        print(f"\n[投票结果] 最可能的手势: {most_common_name} (出现 {counter[most_common_id]} 次)")
-        print(f"[平均概率] 最可能的手势: {best_avg_name} (平均概率 {avg_probs[best_avg_id]:.3f})")
+        # 统计各手势出现次数
+        gesture_counter = Counter([r['gesture_id'] for r in results])
+        print(f"\n各手势出现次数:")
+        for gesture_id, count in gesture_counter.most_common():
+            gesture_name = gesture_names.get(gesture_id, f"手势_{gesture_id+1}")
+            print(f"  {gesture_name}: {count} 次")
+    else:
+        print("  未检测到手势")
     
     print("\n" + "=" * 70)
 

@@ -166,7 +166,7 @@ def main():
         scale_step=0.84089641525,
         
         # 分类器配置
-        resume_path=r'D:\Desktop\hand_gesture_recoganition\my_recognition\model\nv_resnext_101_Depth_32.pth',
+        resume_path=r'model\nv_resnext_101_Depth_32.pth',
         pretrain_path='',
         sample_duration=32,
         model='resnext',
@@ -229,7 +229,7 @@ def main():
     ])
     
     # ==================== 加载帧图片 ====================
-    frames_dir = r"D:\Desktop\hand_gesture_recoganition\my_recognition\save_videos\extract_frames"
+    frames_dir = r"save_videos\extract_frames"
     print(f"\n[信息] 加载帧图片: {frames_dir}")
     
     frames = load_frames(frames_dir, opt.sample_duration)

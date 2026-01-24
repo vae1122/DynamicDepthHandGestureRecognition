@@ -9,6 +9,12 @@ from torch.autograd import Variable
 from torch.nn import functional as F
 from PIL import Image
 
+
+'''
+最开始的版本，利用detector，classifier 进行预测
+
+'''
+
 # 添加项目根目录到路径
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 PROJECT_ROOT = os.path.abspath(os.path.join(SCRIPT_DIR, '..', '..'))
@@ -85,18 +91,6 @@ def preprocess_depth_frame(depth_data, min_depth=None, max_depth=None):
 # ==================== Main Function ====================
 def main():
     global MIN_DEPTH, MAX_DEPTH
-    
-    # Parse command line arguments
-    # opt = parse_opts_online()
-    
-    # Check for depth range arguments
-    # import argparse
-    # parser = argparse.ArgumentParser(add_help=False)
-    # parser.add_argument('--min_depth', type=int, default=MIN_DEPTH, help='Minimum depth in mm')
-    # parser.add_argument('--max_depth', type=int, default=MAX_DEPTH, help='Maximum depth in mm')
-    # args, _ = parser.parse_known_args()
-    # MIN_DEPTH = args.min_depth
-    # MAX_DEPTH = args.max_depth
 
     opt = Namespace(
         # ========== 通用 ==========
@@ -118,7 +112,7 @@ def main():
         stride_len=1,
 
         # ========== Detector 配置（\*_det）==========
-        resume_path_det=r'D:\Desktop\hand_gesture_recoganition\my_recognition\model\nv_resnetl_10_Depth_8.pth',  # 例如: r'D:\...\detector.pth'
+        resume_path_det=r'model\nv_resnetl_10_Depth_8.pth',  # 例如: r'D:\...\detector.pth'
         pretrain_path_det=r'',
         sample_duration_det=8,
         model_det='resnetl',  # 修复：使用 resnetl 而不是 resnet
@@ -135,7 +129,7 @@ def main():
 
 
         # ========== Classifier 配置（\*_clf）==========
-        resume_path_clf=r'D:\Desktop\hand_gesture_recoganition\my_recognition\model\nv_resnext_101_Depth_32.pth',  # 例如: r'D:\...\classifier.pth'
+        resume_path_clf=r'model\nv_resnext_101_Depth_32.pth',  # 例如: r'D:\...\classifier.pth'
         pretrain_path_clf=r'',
         sample_duration_clf=32,
         model_clf='resnext',   # 修复：使用 resnext 而不是 resnet
@@ -283,7 +277,7 @@ def main():
     ])
 
     # ==================== Load Class Names ====================
-    class_file = r"D:\Desktop\hand_gesture_recoganition\my_recognition\classIndAllChinese.txt"
+    class_file = r"classIndAllChinese.txt"
 
     gesture_names = load_class_names(class_file)
     if not gesture_names:

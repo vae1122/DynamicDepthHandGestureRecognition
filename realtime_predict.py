@@ -1,6 +1,8 @@
 """
-实时深度流手势预测 - 使用 extract_nearest_object 算法
+实时深度流手势预测 - 简单归一化版本
 直接从深度摄像头读取，跳过 detector，仅用 classifier 预测
+使用简单的深度归一化（不使用 extract_nearest_object）
+利用8个窗口进行投票预测输出结果
 """
 import os
 import sys
@@ -10,7 +12,7 @@ import cv2
 import torch
 from torch.autograd import Variable
 from torch.nn import functional as F
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFont
 from argparse import Namespace
 from collections import Counter
 
@@ -28,8 +30,7 @@ from spatial_transforms import Compose, Scale, CenterCrop, ToTensor, Normalize
 
 # ==================== 深度范围配置 ====================
 MIN_DEPTH = 100   # 最小有效深度 (mm)
-MAX_DEPTH = 1000  # 最大有效深度 (mm)
-HAND_DEPTH_RANGE = 200  # 手部深度范围（毫米）
+MAX_DEPTH = 800   # 最大有效深度 (mm)
 
 
 # ==================== 加载类别名称 ====================
@@ -49,52 +50,93 @@ def load_class_names(class_file_path):
     return class_names
 
 
-# ==================== 切割算法：提取最近物体（手部） ====================
-def extract_nearest_object(depth_data, min_depth=None, max_depth=None, hand_depth_range=None):
+# ==================== 中文文本绘制函数 ====================
+def put_chinese_text(img, text, position, font_size=24, color=255):
     """
-    提取距离相机最近的物体（手部），并转换为与训练集相同的格式
+    在图像上绘制中文文本
+    :param img: OpenCV 图像 (numpy array)
+    :param text: 要显示的文本
+    :param position: 文本位置 (x, y)
+    :param font_size: 字体大小
+    :param color: 文本颜色，灰度图用整数(0-255)，彩色图用元组(R,G,B)
+    :return: 绘制后的图像
+    """
+    # 转换为 PIL Image
+    img_pil = Image.fromarray(img)
+    draw = ImageDraw.Draw(img_pil)
+    
+    # 尝试加载中文字体
+    try:
+        # Windows 系统字体路径
+        font = ImageFont.truetype("C:/Windows/Fonts/msyh.ttc", font_size)
+    except:
+        try:
+            # 备选字体
+            font = ImageFont.truetype("C:/Windows/Fonts/simhei.ttf", font_size)
+        except:
+            # 如果都失败，使用默认字体
+            font = ImageFont.load_default()
+    
+    # 灰度图使用整数，彩色图使用元组
+    if len(img.shape) == 2 or img.shape[2] == 1:
+        # 灰度图：color 必须是整数
+        fill_color = color if isinstance(color, int) else 255
+    else:
+        # 彩色图：转换 BGR 到 RGB
+        if isinstance(color, tuple) and len(color) == 3:
+            fill_color = (color[2], color[1], color[0])
+        else:
+            fill_color = (255, 255, 255)
+    
+    # 绘制文本
+    draw.text(position, text, font=font, fill=fill_color)
+    
+    # 转换回 OpenCV 格式
+    return np.array(img_pil)
+
+
+# ==================== 深度帧预处理（简单归一化）====================
+def preprocess_depth_frame(depth_data, min_depth=None, max_depth=None):
+    """
+    将深度流数据转换为与nvGesture深度图片相同格式的灰度图
+    简单归一化版本（不提取最近物体）
+    
+    Args:
+        depth_data: Raw depth data (H, W), uint16, unit: mm
+        min_depth: Minimum valid depth (mm)
+        max_depth: Maximum valid depth (mm)
+    
+    Returns:
+        PIL Image (grayscale mode 'L', 1 channel)
     """
     if min_depth is None:
         min_depth = MIN_DEPTH
     if max_depth is None:
         max_depth = MAX_DEPTH
-    if hand_depth_range is None:
-        hand_depth_range = HAND_DEPTH_RANGE
-    
-    # Step 1: 创建有效深度掩码
+
+    # 创建有效深度掩码
     valid_mask = (depth_data > min_depth) & (depth_data < max_depth)
     
     # 初始化输出图像（无效区域为0/黑色）
-    depth_normalized = np.zeros_like(depth_data, dtype=np.uint8)
+    depth_uint8 = np.zeros_like(depth_data, dtype=np.uint8)
     
-    # 如果没有有效深度数据，返回全黑图像
-    if not valid_mask.any():
-        return depth_normalized
-    
-    # Step 2: 找到最近物体（手部）
-    min_depth_val = np.min(depth_data[valid_mask])
-    
-    # Step 3: 切割 - 只保留手部区域（最近点附近 hand_depth_range 范围内）
-    hand_mask = valid_mask & (depth_data <= min_depth_val + hand_depth_range)
-    
-    # Step 4: 归一化
-    if hand_mask.any():
-        hand_depths = depth_data[hand_mask].astype(np.float32)
+    if valid_mask.any():
+        # 将有效深度值归一化到0-255
         # 近处（min_depth）-> 255（白色/亮）
         # 远处（max_depth）-> 0（黑色/暗）
-        normalized = 255.0 * (1.0 - (hand_depths - min_depth) / (max_depth - min_depth))
+        valid_depths = depth_data[valid_mask].astype(np.float32)
+        normalized = 255.0 * (1.0 - (valid_depths - min_depth) / (max_depth - min_depth))
         normalized = np.clip(normalized, 0, 255)
-        depth_normalized[hand_mask] = normalized.astype(np.uint8)
+        depth_uint8[valid_mask] = normalized.astype(np.uint8)
     
-    return depth_normalized
+    return Image.fromarray(depth_uint8, mode='L')
 
 
 def main():
     print("\n" + "=" * 70)
-    print("实时深度流手势预测 (extract_nearest_object + classifier)")
+    print("实时深度流手势预测 (简单归一化 + classifier)")
     print("=" * 70)
     print(f"深度范围: {MIN_DEPTH}mm - {MAX_DEPTH}mm")
-    print(f"手部深度范围: {HAND_DEPTH_RANGE}mm")
     
     # ==================== 配置 ====================
     opt = Namespace(
@@ -113,7 +155,7 @@ def main():
         scale_step=0.84089641525,
         
         # 分类器配置
-        resume_path=r'D:\Desktop\hand_gesture_recoganition\my_recognition\model\nv_resnext_101_Depth_32.pth',
+        resume_path=r'model\nv_resnext_101_Depth_32.pth',
         pretrain_path='',
         sample_duration=32,
         model='resnext',
@@ -131,7 +173,7 @@ def main():
     )
     
     # ==================== 加载类别名称 ====================
-    class_file = r"D:\Desktop\hand_gesture_recoganition\my_recognition\classIndAllChinese.txt"
+    class_file = r"classIndAllChinese.txt"
     gesture_names = load_class_names(class_file)
     if not gesture_names:
         gesture_names = {i: f"手势_{i+1}" for i in range(opt.n_classes)}
@@ -207,9 +249,7 @@ def main():
                 print(f"  深度帧尺寸: {width}x{height}")
     
     # 用初始帧填充clip
-    extracted = extract_nearest_object(initial_frame)
-    extracted_resized = cv2.resize(extracted, (640, 480))
-    pil_frame = Image.fromarray(extracted_resized, mode='L')
+    pil_frame = preprocess_depth_frame(initial_frame)
     
     spatial_transform.randomize_parameters()
     clip = []
@@ -222,8 +262,12 @@ def main():
     
     num_frame = 0
     recent_predictions = []  # 最近N次预测结果（用于投票）
-    vote_window = 16  # 投票窗口大小
-    prob_threshold = 0.6  # 概率阈值，超过才输出
+    vote_window = 8  # 投票窗口大小
+    prob_threshold = 0.8  # 概率阈值，超过才输出
+    last_output_gesture = None  # 上次输出的手势
+    last_output_frame = 0  # 上次输出的帧号
+    output_cooldown = 60  # 输出冷却时间（帧数），避免重复输出
+    min_vote_ratio = 0.75  # 最小投票比例（6/8），确保稳定性
     
     # ==================== 主循环 ====================
     try:
@@ -246,10 +290,8 @@ def main():
             depth_data = np.frombuffer(depth_frame.get_data(), dtype=np.uint16).reshape((height, width))
             depth_data = (depth_data.astype(np.float32) * scale).astype(np.uint16)
 
-            # 使用 extract_nearest_object 处理（与 save_extracted_video.py 完全一致）
-            extracted = extract_nearest_object(depth_data)
-            extracted_resized = cv2.resize(extracted, (640, 480))
-            pil_frame = Image.fromarray(extracted_resized, mode='L')
+            # 使用简单归一化处理（与 online_test_depth_camera.py 一致）
+            pil_frame = preprocess_depth_frame(depth_data)
             
             # 更新 clip
             clip.pop(0)
@@ -284,31 +326,72 @@ def main():
             if len(recent_predictions) >= vote_window // 2:
                 counter = Counter(recent_predictions)
                 vote_result = counter.most_common(1)[0]
-                vote_gesture = gesture_names.get(vote_result[0], f"手势_{vote_result[0]+1}")
+                vote_gesture_idx = vote_result[0]
+                vote_gesture = gesture_names.get(vote_gesture_idx, f"手势_{vote_gesture_idx+1}")
                 vote_count = vote_result[1]
+                vote_ratio = vote_count / len(recent_predictions)
+                
+                # 检查是否满足输出条件
+                can_output = (
+                    vote_ratio >= min_vote_ratio and  # 投票比例足够高
+                    (num_frame - last_output_frame) >= output_cooldown and  # 冷却时间已过
+                    vote_gesture_idx != last_output_gesture  # 不是重复手势
+                )
+                
+                # 如果满足条件，输出并清空窗口
+                if can_output:
+                    print(f"\n{'='*50}")
+                    print(f"[识别成功] {vote_gesture}")
+                    print(f"  置信度: {vote_ratio:.1%} ({vote_count}/{len(recent_predictions)})")
+                    print(f"  帧号: {num_frame}")
+                    print(f"{'='*50}\n")
+                    
+                    # 更新状态
+                    last_output_gesture = vote_gesture_idx
+                    last_output_frame = num_frame
+                    
+                    # 清空投票窗口，准备下一个手势
+                    recent_predictions.clear()
             else:
                 vote_gesture = "..."
                 vote_count = 0
+                vote_ratio = 0
             
             # 计算帧率
             elapsed = time.time() - t1
             fps = 1.0 / elapsed if elapsed > 0 else 0
 
-            # 显示预览
-            display_frame = extracted_resized.copy()
-            cv2.putText(display_frame, f"FPS: {fps:.1f} | Frame: {num_frame}",
-                        (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2)
-            cv2.putText(display_frame, f"Current: {gesture_name} ({top1_prob:.2f})",
-                        (10, 60), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 1)
-            cv2.putText(display_frame, f"Vote: {vote_gesture} ({vote_count}/{len(recent_predictions)})",
-                        (10, 90), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 1)
-            cv2.putText(display_frame, "Press 'q' to exit",
-                        (10, 120), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (200, 200, 200), 1)
-            cv2.imshow('Real-time Gesture Recognition', display_frame)
+            # 显示预览（使用中文）
+            # 生成显示用的深度图
+            valid_mask = (depth_data > MIN_DEPTH) & (depth_data < MAX_DEPTH)
+            display_frame = np.zeros_like(depth_data, dtype=np.uint8)
+            if valid_mask.any():
+                valid_depths = depth_data[valid_mask].astype(np.float32)
+                normalized = 255.0 * (1.0 - (valid_depths - MIN_DEPTH) / (MAX_DEPTH - MIN_DEPTH))
+                display_frame[valid_mask] = np.clip(normalized, 0, 255).astype(np.uint8)
+            display_frame = cv2.resize(display_frame, (640, 480))
+            
+            display_frame = put_chinese_text(display_frame, f"帧率: {fps:.1f} | 帧数: {num_frame}", 
+                                            (10, 10), font_size=20, color=255)
+            display_frame = put_chinese_text(display_frame, f"当前识别: {gesture_name} ({top1_prob:.2f})", 
+                                            (10, 40), font_size=18, color=255)
+            
+            # 显示投票信息
+            if len(recent_predictions) >= vote_window // 2:
+                display_frame = put_chinese_text(display_frame, 
+                    f"投票结果: {vote_gesture} ({vote_count}/{len(recent_predictions)}) {vote_ratio:.0%}", 
+                    (10, 70), font_size=18, color=255)
+            else:
+                display_frame = put_chinese_text(display_frame, 
+                    f"投票结果: 等待中... ({len(recent_predictions)}/{vote_window})", 
+                    (10, 70), font_size=18, color=200)
+            
+            display_frame = put_chinese_text(display_frame, "按 'q' 退出", 
+                                            (10, 100), font_size=16, color=200)
+            cv2.imshow('实时手势识别', display_frame)
 
-            # 每秒打印一次（只有概率超过阈值才打印）
-            if num_frame % 30 == 0 and top1_prob >= prob_threshold:
-                print(f"[帧 {num_frame:4d}] 当前: {gesture_name} ({top1_prob:.2f}) | 投票: {vote_gesture} ({vote_count}/{len(recent_predictions)})")
+            # 只在识别成功时输出（已在投票逻辑中处理）
+            # 不再每秒打印调试信息
 
             if cv2.waitKey(1) & 0xFF == ord('q'):
                 break
