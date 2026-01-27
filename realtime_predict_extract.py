@@ -29,7 +29,7 @@ from spatial_transforms import Compose, Scale, CenterCrop, ToTensor, Normalize
 
 # ==================== 深度范围配置 ====================
 MIN_DEPTH = 100   # 最小有效深度 (mm)
-MAX_DEPTH = 800  # 最大有效深度 (mm)
+MAX_DEPTH = 400  # 最大有效深度 (mm)
 HAND_DEPTH_RANGE = 200  # 手部深度范围（毫米）
 
 
@@ -232,8 +232,8 @@ def main():
         # 尝试设置 WFOV binned 512x512 30fps
         depth_profile = None
         try:
-            depth_profile = profile_list.get_video_stream_profile(480, 480, OBFormat.Y16, 30)
-            print(f'  尝试设置: 480x480 @ 30fps (WFOV binned)')
+            depth_profile = profile_list.get_video_stream_profile(512, 512, OBFormat.Y16, 30)
+            print(f'  尝试设置: 512x512 @ 30fps (WFOV binned)')
         except Exception as e:
             print(f'  [警告] 无法设置 512x512 @ 30fps: {e}')
         
@@ -282,11 +282,11 @@ def main():
     num_frame = 0
     recent_predictions = []  # 最近N次预测结果（用于投票）
     vote_window = 8  # 投票窗口大小
-    prob_threshold = 0.6  # 概率阈值，超过才输出
+    prob_threshold = 0.7  # 概率阈值，超过才输出
     last_output_gesture = None  # 上次输出的手势
     last_output_frame = 0  # 上次输出的帧号
     output_cooldown = 60  # 输出冷却时间（帧数），避免重复输出
-    min_vote_ratio = 0.75  # 最小投票比例（6/8），确保稳定性
+    min_vote_ratio = 0.75  # 最小投票比例（4/8），确保稳定性
     
     # ==================== 主循环 ====================
     try:

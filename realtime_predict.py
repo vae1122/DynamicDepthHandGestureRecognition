@@ -29,8 +29,8 @@ from spatial_transforms import Compose, Scale, CenterCrop, ToTensor, Normalize
 
 
 # ==================== 深度范围配置 ====================
-MIN_DEPTH = 100   # 最小有效深度 (mm)
-MAX_DEPTH = 800   # 最大有效深度 (mm)
+MIN_DEPTH = 10   # 最小有效深度 (mm)
+MAX_DEPTH = 700   # 最大有效深度 (mm)
 
 
 # ==================== 加载类别名称 ====================
@@ -155,7 +155,7 @@ def main():
         scale_step=0.84089641525,
         
         # 分类器配置
-        resume_path=r'model\nv_resnext_101_Depth_32.pth',
+        resume_path=r'model\nvgesture_resnext_1.0x_Depth_32_best_10.pth',  # 使用有效的模型文件
         pretrain_path='',
         sample_duration=32,
         model='resnext',
@@ -163,8 +163,8 @@ def main():
         width_mult=1,
         modality='Depth',
         resnet_shortcut='B',
-        n_classes=25,
-        n_finetune_classes=25,
+        n_classes=10,
+        n_finetune_classes=10,
         
         sample_size=112,
         no_cuda=False,
@@ -173,7 +173,7 @@ def main():
     )
     
     # ==================== 加载类别名称 ====================
-    class_file = r"classIndAllChinese.txt"
+    class_file = r"class10Chinese.txt"
     gesture_names = load_class_names(class_file)
     if not gesture_names:
         gesture_names = {i: f"手势_{i+1}" for i in range(opt.n_classes)}
@@ -229,7 +229,7 @@ def main():
         depth_profile = None
         try:
             depth_profile = profile_list.get_video_stream_profile(480, 480, OBFormat.Y16, 30)
-            print(f'  尝试设置: 480x480 @ 30fps (WFOV binned)')
+            print(f'  尝试设置: 512x512 @ 30fps (WFOV binned)')
         except Exception as e:
             print(f'  [警告] 无法设置 512x512 @ 30fps: {e}')
         
@@ -275,12 +275,12 @@ def main():
     
     num_frame = 0
     recent_predictions = []  # 最近N次预测结果（用于投票）
-    vote_window = 8  # 投票窗口大小
+    vote_window = 16  # 投票窗口大小
     prob_threshold = 0.8  # 概率阈值，超过才输出
     last_output_gesture = None  # 上次输出的手势
     last_output_frame = 0  # 上次输出的帧号
     output_cooldown = 60  # 输出冷却时间（帧数），避免重复输出
-    min_vote_ratio = 0.75  # 最小投票比例（6/8），确保稳定性
+    min_vote_ratio = 0.75  # 最小投票比例（4/8），确保稳定性
     
     # ==================== 主循环 ====================
     try:
@@ -375,7 +375,7 @@ def main():
             fps = 1.0 / elapsed if elapsed > 0 else 0
 
             # 显示预览（使用中文）
-            # 生成显示用的深度图
+            # 生成显示用的深度图（使用裁剪后的数据）
             valid_mask = (depth_data > MIN_DEPTH) & (depth_data < MAX_DEPTH)
             display_frame = np.zeros_like(depth_data, dtype=np.uint8)
             if valid_mask.any():

@@ -329,6 +329,22 @@ def main():
         print("  未检测到手势")
     
     print("\n" + "=" * 70)
+        for r in results:
+            pred = r['prediction']
+            if pred not in avg_probs:
+                avg_probs[pred] = []
+            avg_probs[pred].append(r['probability'])
+        
+        for pred in avg_probs:
+            avg_probs[pred] = np.mean(avg_probs[pred])
+        
+        best_avg_id = max(avg_probs, key=avg_probs.get)
+        best_avg_name = gesture_names.get(best_avg_id, f"手势_{best_avg_id+1}")
+        
+        print(f"\n[投票结果] 最可能的手势: {most_common_name} (出现 {counter[most_common_id]} 次)")
+        print(f"[平均概率] 最可能的手势: {best_avg_name} (平均概率 {avg_probs[best_avg_id]:.3f})")
+    
+    print("\n" + "=" * 70)
 
 
 if __name__ == '__main__':
